@@ -2,13 +2,13 @@ subnet: "192.168.1.255"       # Searches through this set of IPs (e.g. 192.168.2
 # subnet: "192.168.2.255"
 
 scan_timeout: 0.15             # How much time to wait for individual IP address to respond (default = 0.1)
-scan_start: 2              # Host ID of IP to start scan from e.g. 11 will start scan at 192.168.2.11 (default = 251)
+scan_start: 103              # Host ID of IP to start scan from e.g. 11 will start scan at 192.168.2.11 (default = 251)
 scan_end: 255               # Host ID of IP to stop scan at. (default = 255)
 
 prompt_continue_key: 'DOWN'   # Need to set this for each send_test_prompt that uses it
 prompt_end_test_key: 'esc'    # Does nothing currently, need to implement
 
-BATCH: "default_batch_name.csv"       # Needs to be set for the specific order, will need a better solution in the future
+BATCH: "core_node_53.csv"       # Needs to be set for the specific order, will need a better solution in the future
 
 instruments:
   load:
@@ -45,3 +45,6 @@ instruments:
       - type: serial
         vid: 6790
         pid: 29987
+      - type: serial
+        vid: 0x0403
+        pid: 0x6001

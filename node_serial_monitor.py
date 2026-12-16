@@ -20,6 +20,8 @@ class SerialTcpMonitor:
         enable_operator_input: bool = True,
         log_to_file: bool = False,
         log_file_path: str = "serial_monitor.log",
+        reconnect: bool = False,
+        retry_interval: float = 1.0
     ):
         self.host = host
         self.tcp_port = tcp_port
@@ -39,6 +41,9 @@ class SerialTcpMonitor:
 
         self.running = threading.Event()
         self.running.set()
+
+        self.reconnect = reconnect
+        self.retry_interval = retry_interval
 
     # =========================
     # Utilities
@@ -116,7 +121,7 @@ class SerialTcpMonitor:
 
                 self.clients.remove(c)
 
-    def tcp_client_reader(self, conn, addr):
+    '''def tcp_client_reader(self, conn, addr):
         print(f"[monitor] RX thread started for {addr}")
 
         try:
@@ -136,6 +141,49 @@ class SerialTcpMonitor:
                 with self.serial_lock:
                     if self.serial_handle:
                         self.serial_handle.write(data)
+
+        except OSError:
+            pass
+
+        finally:
+            print(f"[monitor] Client disconnected: {addr}")
+
+            with self.clients_lock:
+                if conn in self.clients:
+                    self.clients.remove(conn)
+
+            try:
+                conn.close()
+            except OSError:
+                pass
+'''
+
+    def tcp_client_reader(self, conn, addr):
+        print(f"[monitor] RX thread started for {addr}")
+
+        try:
+            while self.running.is_set():
+                data = conn.recv(4096)
+
+                if not data:
+                    break
+
+                if data == b"__EXIT__":                     # NOTE Added for shutdown handling. I don't like it.
+                    print("[monitor] Shutdown requested")   # NOTE Added for shutdown handling. I don't like it.
+                    self.running.clear()                    # NOTE Added for shutdown handling. I don't like it.
+                    break                                   # NOTE Added for shutdown handling. I don't like it.
+
+                print(f"[tcp rx] {addr}: {data!r}")
+
+                # Serial write failures are handled here so they don't disconnect the TCP client
+                try:
+                    with self.serial_lock:
+                        if self.serial_handle:
+                            self.serial_handle.write(data)
+                        else:
+                            print(f"[monitor] Serial not connected, dropped data from {addr}")
+                except OSError as e:
+                    print(f"[monitor] Serial write failed ({e}), dropped data from {addr}")
 
         except OSError:
             pass
@@ -184,7 +232,7 @@ class SerialTcpMonitor:
     # =========================
     # Serial reader
     # =========================
-    def serial_reader(self, port):
+    '''def serial_reader(self, port):
         ser = serial.Serial(
             port=port,
             baudrate=self.baudrate,
@@ -237,6 +285,27 @@ class SerialTcpMonitor:
                 self.log_handle = None
 
             print("[monitor] Serial port closed")
+    '''
+
+    def serial_session(self, port):
+        ser = serial.Serial(port=port, baudrate=self.baudrate, timeout=self.serial_timeout)
+        with self.serial_lock:
+            self.serial_handle = ser
+        print(f"[monitor] Opened serial port {port}")
+        try:
+            while self.running.is_set():
+                data = ser.readline()
+                if data:
+                    self.write_output(data)
+                    self.broadcast(data) # Send to TCP clients
+        finally:
+            with self.serial_lock:          # set to None under the lock; today it isn't
+                self.serial_handle = None
+            try:
+                ser.close()
+            except (OSError, serial.SerialException):
+                pass
+            print("[monitor] Serial port closed")
 
     # =========================
     # Write Output
@@ -279,7 +348,7 @@ class SerialTcpMonitor:
     # =========================
     # Main
     # =========================
-    def run(self, vid=None, pid=None, serial_number=None):
+    '''def run(self, vid=None, pid=None, serial_number=None):
         signal.signal(signal.SIGINT, self.handle_signal)
         signal.signal(signal.SIGTERM, self.handle_signal)
 
@@ -301,7 +370,69 @@ class SerialTcpMonitor:
         finally:
             self.stop()
             print("[monitor] Exiting")
+    '''
 
+    def run(self, vid=None, pid=None, serial_number=None):
+        signal.signal(signal.SIGINT, self.handle_signal)
+        signal.signal(signal.SIGTERM, self.handle_signal)
+
+        try:
+            # One-time setup (previously inside serial_reader)
+            if self.log_to_file:
+                self.log_handle = open(self.log_file_path, "ab")
+                print(f"[monitor] Logging serial output to {self.log_file_path}")
+
+            t_tcp = threading.Thread(
+                target=self.tcp_accept_thread,
+                daemon=True,
+            )
+            t_tcp.start()
+
+            if self.enable_operator_input:
+                input_thread = threading.Thread(
+                    target=self.operator_input_thread,
+                    daemon=True,
+                )
+                input_thread.start()
+
+            # Serial connect / reconnect loop
+            last_error = None
+
+            while self.running.is_set():
+                try:
+                    port = self.find_device_port(
+                        vid=vid,
+                        pid=pid,
+                        serial_number=serial_number,
+                    )
+                    last_error = None
+                    self.serial_session(port)
+
+                except (serial.SerialException, OSError, RuntimeError) as e:
+                    if not self.reconnect:
+                        raise
+
+                    if not self.running.is_set():
+                        break
+
+                    if str(e) != last_error:
+                        print(f"[monitor] Serial unavailable ({e}), retrying every {self.retry_interval}s")
+                        last_error = str(e)
+
+                    time.sleep(self.retry_interval)
+
+        finally:
+            self.stop()
+
+            if self.log_handle:
+                try:
+                    self.log_handle.close()
+                except OSError:
+                    pass
+                self.log_handle = None
+
+            print("[monitor] Exiting")
+    
     def handle_signal(self, signum, frame):
         self.running.clear()
 
@@ -367,6 +498,18 @@ if __name__ == "__main__":
         help="Path/file to serial log file",
     )
 
+    parser.add_argument(
+    "--reconnect",
+    action="store_true",
+    help="Keep running and wait for the device to come back if the USB connection drops",
+    )
+    parser.add_argument(
+        "--retry-interval",
+        type=float,
+        default=1.0,
+        help="Seconds between reconnect attempts (with --reconnect)",
+    )
+
     args = parser.parse_args()
     # Enable logging if --logfile was explicitly supplied
     if "--logfile" in sys.argv:
@@ -377,6 +520,8 @@ if __name__ == "__main__":
         enable_operator_input=not args.readonly,
         log_to_file=args.log,
         log_file_path=args.logfile,
+        reconnect=args.reconnect,
+        retry_interval=args.retry_interval
     )
     if args.vid is None and args.pid is None and args.sn is None:
         print("No device identifiers specified, defaulting to VID/PID for stored CP210X USB-to-UART Bridge")

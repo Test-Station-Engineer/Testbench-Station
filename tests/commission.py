@@ -61,6 +61,15 @@ def run(ctx: TestContext, commission_settings) -> bool:
                 # if device_name.lower() == 'supernode' or device_name.lower() == 'ccuv':
                 #     print(f"Waiting 3 seconds between actuator settings for {device}.")
                 #     time.sleep(3.0)  # Some devices need a bit more time between settings
+        elif ctx.Device.supports_bulk_settings():
+            # One write + one read per resource, instead of a write + read for every key
+            valid = {k: v for k, v in kv_pairs.items() if k is not None and v is not None}
+            if len(valid) != len(kv_pairs):
+                print(f"Skipping keys with no key or no value on {resource}")
+                success = False
+            if not coap_client.secure_settings(ctx.ip, resource, valid, checkVerbose):
+                print(f"Failed to apply settings on {resource}")
+                success = False
         else:
             for key, value in kv_pairs.items():
                 if key is None:
@@ -77,7 +86,7 @@ def run(ctx: TestContext, commission_settings) -> bool:
                     print(f"Failed to apply {key}={value} on {resource}")
                     success = False
 
-    time.sleep(5.0)  # Allow time to write to EEPROM
+    time.sleep(ctx.Device.commission_save_wait())  # Allow time to write to EEPROM
     
     print(f"\033[94mCommissioning complete. Writing to EEPROM...\033[0m")
     return success

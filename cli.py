@@ -7,6 +7,8 @@ import os
 import yaml
 
 import services.load_mach as load_mach
+import services.coap_client as coap_client
+
 from write import write
 
 from devices.classic_CC import CC_2out
@@ -119,7 +121,9 @@ def init_test_config(ctx: TestContext) -> bool:
     # Load YAML
     data = load_yaml(file_name)
     ctx.test_config = data or {}
-    
+    coap_client.MIN_TIMEOUT = float(ctx.test_config.get('coap_timeout', 5.0))  # Slow devices (Core Node) can ask for more time
+    print("CoAP timeout:", coap_client.MIN_TIMEOUT, "s")
+
     if data is not None:
         return True
     else:
@@ -186,7 +190,10 @@ def checkDevice(ctx: TestContext, arg: str) -> bool:
             ctx.Procedure = ctx.Device.procedure()
             ctx.CV_2out_test = True
             print('CV_2out_test')
-            return True
+            return True# print(type(ip_address))         # TODO REMOVE LATER, ADDED FOR DEBUGGING
+    # print("IP addr is",ip_address)  # TODO REMOVE LATER, ADDED FOR DEBUGGING
+    # print(type(resource))           # TODO REMOVE LATER, ADDED FOR DEBUGGING
+    # print("Resource is",resource)   # TODO REMOVE LATER, ADDED FOR DEBUGGING
         elif arg.lower() == 'ccuv' or arg.lower() == 'cccv':
             Device = ctx.Device = CCUV_2out()
             ctx.Procedure = ctx.Device.procedure()
@@ -208,7 +215,8 @@ def checkDevice(ctx: TestContext, arg: str) -> bool:
     elif arg in ('mini_node', 'mini', 'mnode', 'core_node', 'core', 'cnode'):
         ctx.Device = CoreNode()
         ctx.mini_node_test = True # NOTE Holdover from when I used device bools instead of classes. This can probably be removed soon, but just in case I have any steps that check this instead of the device class, I'll keep it for now.
-        ctx.Device.name("Core Node")
+        ctx.Procedure = ctx.Device.procedure()
+        ctx.device_name = 'Core Node'
         return True
     
     # If Supernode is an argument #

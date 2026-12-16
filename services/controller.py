@@ -59,7 +59,10 @@ def rxThreadFunction(name):
     global lines, rx_line
     while(rx_thread_running):
         if ser.is_open:
-            c = ser.read().decode(errors='replace')
+            try:
+                c = ser.read().decode(errors='replace')
+            except (serial.SerialException, TypeError, OSError):
+                break  # Port was closed underneath us (normal at shutdown): stop reading
             #print(c, end='')
             if(c=='\r'):
                 if len(rx_line) > 0 and rx_line.find('Writing EEPROM')<0 and \
@@ -103,10 +106,17 @@ def open(port,baud,timeout):
     return ser.is_open
 """
 
+# def close():
+#     global rx_thread_running
+#     if ser.is_open:
+#         rx_thread_running = False
+#         ser.close()
 def close():
     global rx_thread_running
+    rx_thread_running = False      # Ask the RX thread to stop...
+    if rx_thread.is_alive():
+        rx_thread.join(timeout=2.0)  # ...and give it time to finish its current read (ser.read() gives up after 1 s)
     if ser.is_open:
-        rx_thread_running = False
         ser.close()
 
 def startRXThread():

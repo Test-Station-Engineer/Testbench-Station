@@ -166,3 +166,4 @@ cython_debug/
 /services/unused
 /devices/obsolete
 /zlocal_dev
+/firmware

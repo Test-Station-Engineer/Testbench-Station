@@ -132,7 +132,7 @@ def set_dim(ctx: TestContext, channel: int, dim: int) -> bool: # NOTE Doesn't wo
         coap_client.putValue(ctx.ip, resource=resource, key=key, value=value)
         # time.sleep(1.0)
         passed: bool = True
-        for ch in range(Device.first_actuator(), Device.number_of_actuators()):
+        for ch in range(Device.first_actuator(), Device.first_actuator() + Device.number_of_actuators()):
             dim_found = get_dim(ctx, ch)
             if dim_found != dim:
                 # print("\033[1;93mWarning: Bold Yellow Text!\033[0m")
@@ -140,7 +140,7 @@ def set_dim(ctx: TestContext, channel: int, dim: int) -> bool: # NOTE Doesn't wo
                 # print(f"Failed to set dim {dim} on channel {ch}. Found dim {dim_found}.")
                 passed = False
         return passed
-    else: return coap_client.secure_setting(ctx.ip, resource=Device.single_actuator_resource(), key=Device.dim_resource_key(), value=str(dim))
+    else: return coap_client.secure_setting(ctx.ip, resource=Device.single_actuator_resource(channel), key=Device.dim_resource_key(channel), value=str(dim))
 
 def get_dim(ctx: TestContext, channel: int) -> bool:
     return coap_client.getValue(ctx.ip, resource=ctx.Device.single_actuator_resource(channel), key=ctx.Device.dim_resource_key())
@@ -161,7 +161,7 @@ def check_actuators( # TODO THIS FUNCTION DOESN'T WORK FOR ANY RESOURCE THAT ISN
 
     if isinstance(actuators_to_check, int):
         if actuators_to_check == Device.all_actuators_integer():
-            actuators_to_check = list(range(Device.first_actuator(), Device.number_of_actuators()+1))
+            actuators_to_check = list(range(Device.first_actuator(), Device.number_of_actuators()+Device.first_actuator()))
         else:
             actuators_to_check = [actuators_to_check]
     # print("Checking actuators:",actuators_to_check,"for",key_to_check,"=",value_expected)

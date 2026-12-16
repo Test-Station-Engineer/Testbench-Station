@@ -15,8 +15,7 @@ import services.rs485_module as rs485_module
 
 from resources import network, actuators
 
-from tests import trigger_test, load_test, sensor_test, wall_switch_test, commission
-
+from tests import trigger_test, load_test, sensor_test, wall_switch_test, commission, firmware_upgrade_test
 # from devices.obsolete import functions_mini as mnode
 
 import frontend.prompt as prompt
@@ -98,9 +97,8 @@ def testBoardVersion(ctx: TestContext, bv: str) -> bool:
     """
 
     if ctx.mini_node_test:
-        pass    # TODO CORE NODE INTEGRATION
-        # if not mnode.get_board_version(ctx.ip):
-        #     return False
+        if not ctx.Device.procedure().version_test(ctx):
+            return False
     elif ctx.battery_backup_test:
         # legacy forced value for battery backup NOTE THIS SUCKS
         ctx.board_version = 'BB-R2.2'
@@ -191,12 +189,13 @@ def runTest(ctx): #TODO No return type specified
     # ─────────────────────────────────────────────
     # 5. Device-specific initialization
     # ─────────────────────────────────────────────
-    # TODO JUST MIGRATE THESE TO PROCEDURE INITS FFS
-    # if ctx.mini_node_test:                            # TODO CORE NODE INTEGRATION
-    #     ctx.node_channels = 1
-    #     mnode.init(ctx.ip, cfg, ctx.serial_number)
-    #     print("Initializing Mini Node Test")
-
+    # 
+    
+    if ctx.mini_node_test: # TODO Replace this. Specific device procedures should be handled by the Device class, not by test.py
+        print("Initializing Core Node Test")
+        if Device.procedure().init(ctx) is False:
+            ctx.test_status = 'Fail'
+            return fail_test(ctx, 'Core Node driver not found')
 
     if ctx.els_node_test: 
         print("Initializing ELS test")
@@ -346,13 +345,39 @@ def runTest(ctx): #TODO No return type specified
     # ─────────────────────────────────────────────
     # 13. RGBW Test
     # ─────────────────────────────────────────────
+    # if 'rgbw' in cfg:
+    #     rgbw_sets = cfg['rgbw']
+    #     if not isinstance(rgbw_sets, list) or not all(isinstance(x, int) for x in rgbw_sets):
+    #         print("RGBW Sets in test_config must be formatted as a list of ints. Proceeding with default values.")
+    #         rgbw_sets = [4278190080,16711680,65280,255,4294967295]
+    #     if hasattr(Device.procedure(), 'rgbw_test'):
+    #         if Device.procedure().rgbw_test(ctx, rgbw_sets):
+    #             write.updateState('runTest','pass - rgbw','Pass','rgbw')
+    #         else:
+    #             write.updateState('runTest','fail - rgbw','Fail','rgbw')
+    #             ctx.test_status = 'Fail'
+    #             if ctx.stop_on_failure:
+    #                 return False
+    #     else:
+    #         print(f"{Device.name()} has no RGBW test. Skipping.")
+
     if 'rgbw' in cfg:
-        rgbw_sets = cfg['rgbw']
-        if not isinstance(rgbw_sets, list) or not all(isinstance(x, int) for x in rgbw_sets):
-            print("RGBW Sets in test_config must be formatted as a list of ints. Proceeding with default values.")
-            rgbw_sets = [4278190080,16711680,65280,255,4294967295]
-        # if ctx.mini_node_test:
-        #     mnode.rgbw_test(rgbw_sets)   # TODO CORE NODE INTEGRATION
+        rgbw_cfg = cfg['rgbw']
+        if not isinstance(rgbw_cfg, dict):
+            print("rgbw in the test YAML must be a block of settings (see test_core_node.yaml). Skipping RGBW test.")
+        elif not write.check_toggle(rgbw_cfg):
+            print("RGBW TEST TOGGLE IS SET TO OFF (0). SKIPPING RGBW TEST.")
+        elif hasattr(Device.procedure(), 'rgbw_test'):
+            if Device.procedure().rgbw_test(ctx, rgbw_cfg):
+                write.updateState('runTest','pass - rgbw','Pass','rgbw')
+            else:
+                write.updateState('runTest','fail - rgbw','Fail','rgbw')
+                ctx.test_status = 'Fail'
+                if ctx.stop_on_failure:
+                    return False
+        else:
+            print(f"{Device.name()} has no RGBW test. Skipping.")
+
 
     # 
     # ─────────────────────────────────────────────
@@ -408,17 +433,25 @@ def runTest(ctx): #TODO No return type specified
     
     #
     # ─────────────────────────────────────────────
-    # 17. Mini Node Firmware Upgrade
+    # 17. Firmware Upgrade (OTA) Test (optional, probabilistic like Trigger 1)
     # ─────────────────────────────────────────────
-    # if ctx.mini_node_test and cfg.get('firmware_upgrade'):  # TODO CORE NODE INTEGRATION
-    #     print("Starting firmware upgrade...")
-    #     mnode.firmware_upgrade_test()
-    
+    if cfg.get('firmware_upgrade'):
+        chance = cfg.get('chance_to_test_firmware_upgrade', 100)
+        if random.random() < chance / 100:
+            if firmware_upgrade_test.run(ctx):
+                write.updateState('runTest','pass - firmware_upgrade','Pass','firmware_upgrade')
+            else:
+                write.updateState('runTest','fail - firmware_upgrade','Fail','firmware_upgrade')
+                ctx.test_status = 'Fail'
+                if ctx.stop_on_failure:
+                    return False
+        else:
+            print(f"Firmware upgrade not picked this run ({chance}% chance). Skipping.")    
     #
     # ─────────────────────────────────────────────
     # 18. Supernode DC-IN Test
     # ─────────────────────────────────────────────
-    if Device.has_dc_in:
+    if Device.has_dc_in():
         if cfg.get('dc_in') in (1, True):
             print("Starting DC IN Test")
             try:

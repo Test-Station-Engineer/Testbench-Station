@@ -1,15 +1,20 @@
- # Checks for version match
-hold_load_time: 4  # How long the load stays active when on
-http_server: "http://192.168.1.169:8081/firmware"
+coap_timeout: 15   # Seconds to wait for a CoAP reply. Driver reads go through the gateway over RS485 and can take ~10 s
+
+http_server: "http://192.168.1.170:8081/firmware"
 http_port: "8081"
 remote_drivers: false
 
-gateway_version: '2.16.1'
-driver_version: '2.9.4'
+version_match: minimum          # minimum = this version or newer passes; exact = must match exactly
+# gateway_version_match: exact  # Optional: override for just the gateway
+# driver_version_match: exact   # Optional: override for just the driver
+gateway_version: '2.41.11'
+driver_version: '2.22.2'
 
+hold_load_time: 4  # How long the load stays active when on
 mini_cp: 900
 loads:
-  - toggle: 1
+  toggle: 1
+  test_steps:
   - mini_cv: 12000
     mini_cc: 3000
     dim: 100
@@ -34,15 +39,38 @@ loads:
     Load_CR: 28            # Load Machine Setting
     power: 67.0       # Power threshold
 
-dexfacto_load_off_state: # x in there since toggle feature hasn't been implemented yet. Remove x to enable
+defacto_load_off_state: # x in there since toggle feature hasn't been implemented yet. Remove x to enable
   toggle: 0
   Load_CC: 0.050  # Sets the load machine to a given value instead of toggling off
 
-rgbw: [4278190080, 16711680, 65280, 255, 4294967295] # [red,green,blue,white,all]
-sensor1: true
-pdline: true
-firmware_upgrade: false
-append_to_file: true
+# rgbw: [4278190080, 16711680, 65280, 255, 4294967295] # [red,green,blue,white,all]
+# rgbw_min_power: 700        # Power reading below this during RGBW prompts Abort/Retry/Ignore
+# rgbw_pause_to_check: false # true = pause on each color so the operator can eyeball the fixture
+rgbw:
+  toggle: 1
+  pwm_mode: RGBW_CV
+  settings: { cv: 40000, cc: 2000, cp: 900 }   # Node settings during the RGBW test
+  Load_CR: 22                                  # Load machine resistance (same as the 40 V load step)
+  # hold_load_time: 4                          # Optional; defaults to the top-level hold_load_time
+  colors:                                      # One colour at a time, measured on its own PWM channel
+    - { name: red,   rgbw: 4278190080, pwm_channel: 0, power: 65.0 }
+    - { name: green, rgbw: 16711680,   pwm_channel: 1, power: 65.0 }
+    - { name: blue,  rgbw: 65280,      pwm_channel: 2, power: 65.0 }
+    - { name: white, rgbw: 255,        pwm_channel: 3, power: 65.0 }
+  all:                                         # All colours on, every PWM channel checked
+    rgbw: 4294967295
+    power: 22.0                                # Each channel must reach at least this
+    max_spread_percent: 20                     # Channels must be within this % of each other
+
+sensor1: 1
+pdline: 1
+
+firmware_upgrade: true                     # Turn the OTA firmware upgrade test on/off
+firmware_upgrade_force: false              # true = re-flash chips that are already on the target version (for testing OTA on the same node) #NOTE Corenodes will not accept this
+chance_to_test_firmware_upgrade: 100       # % chance (0-100) each node gets upgraded, like chance_to_test_trigger_1
+seconds_to_wait_for_gateway_upgrade: 180  # How long to wait for the gateway to come back on the new version
+seconds_to_wait_for_driver_upgrade: 600   # Driver downloads through the gateway over RS485, so it is much slower
+firmware_upgrade_step_delay: 7             # Seconds between version_url / fetch_version / start
 
 # Commission Settings
 commission:
@@ -60,3 +88,4 @@ commission:
 
     "/drivers/0/sensor":
       cluster: "group1"
+      enable: 'false'

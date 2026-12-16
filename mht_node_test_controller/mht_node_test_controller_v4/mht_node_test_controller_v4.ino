@@ -5,14 +5,14 @@
 #include <string.h>
 #include <SoftwareSerial.h>
 
-#define V24V_1 A6 // Unsure if used for anything ngl, check this on the wiring diagram
+#define V24V_1 A6 // Unsure, check this on the wiring diagram
 #define ENABLE_CONT 2 // Enable Continuous Output (HIGH is default actuator, LOW is pwm channels of core node)
 #define ENABLE_IN 3 // Changed, check original
-#define ADDR0 4 // TODO Close to implemented, just replace legacy MUX and mux funcs with this
-#define ADDR1 5 // TODO Close to implemented, just replace legacy MUX and mux funcs with this
-#define ADDR2 6 // TODO Close to implemented, just replace legacy MUX and mux funcs with this
-#define AUX1 7 // For sensor testing things that aren't Supernode
-#define ENABLE_OUTPUT1 8 // Probably doesn't need any changes, obviously verify though. For Ch1 and Ch2 of Node90
+#define ADDR0 4 
+#define ADDR1 5 
+#define ADDR2 6 
+#define AUX1 7 // For sensor testing (whatever is not Supernode)
+#define ENABLE_OUTPUT1 8 
 #define ENABLE_24V 9 // Probably done? Test and verify
 #define PUSH_4BTN_OFF 10
 #define PUSH_4BTN_ON 11

@@ -22,7 +22,7 @@ from procedures.test_procedure import TestProcedure
 class SuperNodeProcedure(TestProcedure):
 
     @override
-    def init(ctx: TestContext):
+    def init(self, ctx: TestContext):
         coap_client.set_lldp(ctx.ip,False)
         for i in range(1,9): coap_client.secure_setting(ctx.ip,f'/actuators/actuator{i}','fadetime',0)
 
@@ -103,6 +103,8 @@ class SuperNodeProcedure(TestProcedure):
         if ctx.current_relay == 1:
             mux.set(channel=8, verbose=False)
             time.sleep(0.5)
+        elif ctx.current_relay == 8: # If a channel (8) on the new test station doesn't work, this is a quick hack fix.
+            coap_client.setDim(ctx.ip,8,100)
         # elif relay == 8 and dc_in_mode:
         #     set_mux(1,False)
         #     time.sleep(0.5)

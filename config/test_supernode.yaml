@@ -1,4 +1,4 @@
-cxode_version: "super v Sep 16 2026 10:27:44"
+code_version: "super v Sep 16 2026 10:27:44"
 
 # Trigger 1 Settings
 trigger_1_test: 0
@@ -47,9 +47,6 @@ commission:
       eventhl: "default"
     "/network":
       lldp_enable: "false"
-
-
-append_to_file: false
 
 # cmd:
 #   - "set_dim 0 100"

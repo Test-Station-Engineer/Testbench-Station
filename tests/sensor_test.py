@@ -23,7 +23,7 @@ def run(ctx: TestContext) -> bool:
 
     # TODO Replace send_test_prompt with a popup prompt instead
     if ctx.input_safety_mode: 
-        write.send_test_prompt(write.key,f'Connect control port of {Device.name} to test station and press {write.key}','')
+        write.send_test_prompt(write.key,f'Connect control port of {Device.name()} to test station and press {write.key}','')
         ctx.input_safety_mode = False
     
     controller.setAux(1,False,'') # set Aux1 low

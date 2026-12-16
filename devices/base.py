@@ -39,7 +39,8 @@ class Device(ABC):
     def relays(self) -> list[str | int]:
         return [1, 2]
     
-    def single_actuator_resource(self, actuator_num: int = first_actuator) -> str:
+    def single_actuator_resource(self, actuator_num: int | None = None) -> str:
+        if actuator_num is None: actuator_num = self.first_actuator()
         return f'/actuators/actuator{actuator_num}'
     def all_actuators_resource(self) -> str:
         return '/network'
@@ -52,18 +53,18 @@ class Device(ABC):
     def all_actuators_dim_command(self, dim_value: int) -> str:
         return f'set_dim {self.all_actuators_integer()} {dim_value}'
     
-    def dim_resource_key(self, actuator_num: int = first_actuator) -> str:
+    def dim_resource_key(self, actuator_num: int | None = None) -> str:
         if actuator_num == self.all_actuators_integer(): return self.all_actuators_key()
         else: return 'pp'
-    def power_resource_key(self, actuator_num: int = first_actuator) -> str:
+    def power_resource_key(self, actuator_num: int | None = None) -> str:
         if actuator_num == self.all_actuators_integer(): return self.all_actuators_key()
         else: return 'maxw'
-    def cccv_resource_key(self, actuator_num: int = first_actuator) -> str | None:
+    def cccv_resource_key(self, actuator_num: int | None = None) -> str | None:
         if actuator_num == self.all_actuators_integer(): return self.all_actuators_key()
         else: return 'cccv'
-    def current_resource_key(self, actuator_num: int = first_actuator) -> str | None:
+    def current_resource_key(self, actuator_num: int | None = None) -> str | None:
         return None
-    def voltage_resource_key(self, actuator_num: int = first_actuator) -> str | None:
+    def voltage_resource_key(self, actuator_num: int | None = None) -> str | None:
         return None
 
     def post_maxw_setting_delay(self) -> float:
@@ -96,3 +97,9 @@ class Device(ABC):
         return True
     def has_010V_dimming(self) -> bool:
         return True
+    def supports_bulk_settings(self) -> bool:
+        """True if the device accepts several keys in one CoAP write (lets commission use coap_client.secure_settings)."""
+        return False
+    def commission_save_wait(self) -> float:
+        """Seconds to wait after commissioning so the device can save settings to EEPROM."""
+        return 5.0

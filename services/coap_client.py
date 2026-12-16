@@ -6,6 +6,9 @@ import socket
 
 import time
 
+# Minimum seconds to wait for any CoAP reply. Set per device from 'coap_timeout' in the test YAML (see cli.init_test_config).
+MIN_TIMEOUT: float = 5.0
+
 # resource = '/actuators/actuator1''
 # data = {'maxw':'713'}
 async def asyncPut(ip_address, resource, data, timeout: float = 5):
@@ -13,6 +16,7 @@ async def asyncPut(ip_address, resource, data, timeout: float = 5):
     # print("IP addr is",ip_address)  # TODO REMOVE LATER, ADDED FOR DEBUGGING
     # print(type(resource))           # TODO REMOVE LATER, ADDED FOR DEBUGGING
     # print("Resource is",resource)   # TODO REMOVE LATER, ADDED FOR DEBUGGING
+    timeout = max(timeout, MIN_TIMEOUT)
     
     protocol = await Context.create_client_context()
     uri = 'coap://'+ip_address+'/inx'+resource
@@ -31,8 +35,10 @@ async def asyncPut(ip_address, resource, data, timeout: float = 5):
         print(e)
     #else:
     #    print('Result: %s\n%r'%(response.code, response.payload))
+    finally:
+        await protocol.shutdown()
 
-async def asyncGet(ip_address,resource, timeout: float = 5.0):
+'''async def asyncGet(ip_address,resource, timeout: float = 5.0):
     protocol = await Context.create_client_context()
     uri = 'coap://'+ip_address+'/inx'+resource
     # both CON and NON work
@@ -50,7 +56,35 @@ async def asyncGet(ip_address,resource, timeout: float = 5.0):
         #print('decoded payload',loads(response.payload, str_errors='replace'))
         data = loads(response.payload, str_errors='replace')['e']
     return data
+'''
 
+async def asyncGet(ip_address,resource, timeout: float = 5.0):
+    timeout = max(timeout, MIN_TIMEOUT)
+    protocol = await Context.create_client_context()
+    uri = 'coap://'+ip_address+'/inx'+resource
+    request = Message(code=GET, mtype=CON, uri=uri, content_format=ContentFormat.CBOR)
+    data = {}
+    start = time.monotonic()
+    try:
+        response = await asyncio.wait_for(protocol.request(request).response, timeout=timeout)
+    except Exception as e:
+        print(f'Failed to fetch resource: {resource} ({type(e).__name__} after {time.monotonic() - start:.1f}s) {e}')
+    # else:
+    #     data = loads(response.payload, str_errors='replace')['e']
+    else: # Replaces above else block to handle empty payloads and non-successful responses
+        if not response.code.is_successful():
+            print(f'{resource} answered {response.code} (no data)')
+        elif not response.payload:
+            print(f'{resource} answered with an empty reply')
+        else:
+            try:
+                data = loads(response.payload, str_errors='replace')['e']
+            except Exception as e:
+                print(f'Could not read the reply from {resource} ({type(e).__name__}: {e})')
+    finally:
+        await protocol.shutdown()
+    return data
+    
 def put(ip_address,resource,data,timeout = 5):
     asyncio.run(asyncPut(ip_address,resource,data,timeout))
 
@@ -246,24 +280,6 @@ def setEventHL(ip_address,channel,eventhl):
     if channel == 0: putValue(ip_address,'/network','cmd','set_input_type eventhl'+str(eventhl))
     else: putValue(ip_address,'/sensors/input'+str(channel),'eventhl',str(eventhl))
 
-# Old secure_setting function
-# def secure_setting(ip_address: str,resource: str,key: str,value,verbose: bool = False, timeout: int = 5) -> bool:
-#     for i in range(1,10):    
-#         #print(power)
-#         putValue(ip_address,resource,key,value,timeout)
-#         if 'cccv' in key.lower(): time.sleep(8.0)               # Longer delay for CCCV changes, as they take longer to apply TODO FIND MORE SCALABLE SOLUTION
-#         get_setting = getValue(ip_address,resource,key)
-#         if value == get_setting:
-#             if verbose:
-#                 if i > 1: print(f"{resource,key} assigned as {get_setting}. It took {i} tries.")
-#                 else: print(f"{resource,key} assigned as {get_setting}.")
-#             elif i > 1: print(f"\033[91mWARNING: ASSIGNING {resource,key} AS {get_setting} TOOK {i} TRIES.\033[0m")
-#             return True
-#         time.sleep(0.25)
-#     if value is not get_setting:
-#         print(f"\033[93mFailed to set {key} of resource {resource} to {value} after {i} retries.\033[0m")
-#         return False
-
 def secure_setting(ip_address: str,resource: str,key: str,value,verbose: bool = False, timeout: int = 5) -> bool:
     tries = 9
     get_setting = None
@@ -281,6 +297,33 @@ def secure_setting(ip_address: str,resource: str,key: str,value,verbose: bool = 
     print(f"\033[93mFailed to set {key} of resource {resource} to {value} after {tries} tries (last read: {get_setting!r}).\033[0m")
     return False
 
+def secure_settings(ip_address: str, resource: str, settings: dict, verbose: bool = False, tries: int = 3, read_first: bool = False) -> bool:
+    """Faster secure_setting for several keys on ONE resource.
+    Writes every key in one request, then checks them all with one read.
+    read_first=True reads first and skips keys that are already right (good for settings that rarely change).
+    If the device ignores a multi-key write, later tries fall back to writing the keys one at a time."""
+    if read_first:
+        current = get(ip_address, resource)
+        pending = {k: v for k, v in settings.items() if current.get(k) != v}
+    else:
+        current = {}
+        pending = dict(settings)
+    for i in range(1, tries + 1):
+        if not pending:
+            if verbose: print(f"{resource} OK: {settings}" + (f" ({i - 1} write rounds)" if i > 1 else " (already set)"))
+            return True
+        if i == 1:
+            put(ip_address, resource, pending)                   # One request for every key that needs changing
+        else:
+            for key, value in pending.items():                   # Fallback: one key per request
+                putValue(ip_address, resource, key, value)
+        current = get(ip_address, resource)
+        pending = {k: v for k, v in pending.items() if current.get(k) != v}
+    if not pending:
+        if verbose: print(f"{resource} OK: {settings} ({tries} write rounds)")
+        return True
+    print(f"\033[93mFailed to set {pending} on {resource} after {tries} tries (last read: { {k: current.get(k) for k in pending} }).\033[0m")
+    return False
 
 def set_lldp(ip_address,state: bool): 
     secure_setting(ip_address,'/network','lldp_enable',str(state).lower())
